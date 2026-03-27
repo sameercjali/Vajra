@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Real Transformer Monitoring Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f4f6f8;
+      padding: 20px;
+    }
+
+    .card {
+      background: white;
+      padding: 18px;
+      margin: 10px;
+      border-radius: 10px;
+      width: 200px;
+      display: inline-block;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    }
+
+    .value {
+      font-size: 24px;
+      font-weight: bold;
+    }
+
+    .status {
+      font-size: 18px;
+      font-weight: bold;
+    }
+
+    .chart-container {
+      width: 900px;
+      height: 350px;
+      background: white;
+      border-radius: 10px;
+      padding: 10px;
+      margin-top: 20px;
+    }
+  </style>
+</head>
+
+<body>
+
+<h1>Real Transformer Monitoring System</h1>
+
+<div class="card"><h3>Voltage</h3><div class="value" id="voltage">--</div></div>
+<div class="card"><h3>Current</h3><div class="value" id="current">--</div></div>
+<div class="card"><h3>Temperature</h3><div class="value" id="temp">--</div></div>
+<div class="card"><h3>Status</h3><div class="status" id="status">--</div></div>
+<div class="card"><h3>Health</h3><div class="value" id="health">--</div></div>
+<div class="card"><h3>Load</h3><div class="value" id="load">--</div></div>
+
+<h2>Live Graph</h2>
+<div class="chart-container">
+  <canvas id="chart"></canvas>
+</div>
+
+<script>
+const TOKEN = "YOUR_DEVICE_TOKEN";
+
+const DATA_API = `https://blynk.cloud/external/api/getAll?token=${TOKEN}`;
+const STATUS_API = `https://blynk.cloud/external/api/isHardwareConnected?token=${TOKEN}`;
+
+let t = 0;
+
+const ctx = document.getElementById('chart').getContext('2d');
+
+const chart = new Chart(ctx, {
+  type: 'line',
+  data: {
+    datasets: [
+      { label: 'Voltage', data: [], borderColor: 'blue', tension: 0.4 },
+      { label: 'Current', data: [], borderColor: 'green', tension: 0.4 }
+    ]
+  },
+  options: {
+    animation: false,
+    scales: {
+      x: { type: 'linear', ticks: { display: false } },
+      y: { min: 0, max: 20 }
+    }
+  }
+});
+
+async function fetchStatus() {
+  try {
+    const res = await fetch(STATUS_API);
+    const data = await res.text();
+    return data.trim() === "true";
+  } catch {
+    return false;
+  }
+}
+
+async function fetchData() {
+  try {
+    const res = await fetch(DATA_API);
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+async function updateDashboard() {
+
+  const isOnline = await fetchStatus();
+
+  if (!isOnline) {
+    document.getElementById("status").innerText = "OFFLINE";
+    document.getElementById("status").style.color = "red";
+
+    document.getElementById("voltage").innerText = "0 V";
+    document.getElementById("current").innerText = "0 A";
+    document.getElementById("temp").innerText = "0 °C";
+    document.getElementById("health").innerText = "0%";
+    document.getElementById("load").innerText = "0%";
+
+    return;
+  }
+
+  document.getElementById("status").innerText = "ONLINE";
+  document.getElementById("status").style.color = "green";
+
+  const data = await fetchData();
+  if (!data) return;
+
+  let voltage = parseFloat(data.v0);
+  let current = parseFloat(data.v1);
+  let temperature = parseFloat(data.v4);
+
+  // DISPLAY VALUES
+  document.getElementById("voltage").innerText = voltage.toFixed(2) + " V";
+  document.getElementById("current").innerText = current.toFixed(2) + " A";
+  document.getElementById("temp").innerText = temperature.toFixed(1) + " °C";
+
+  // HEALTH
+  let health = 100;
+  if (current > 1.5) health -= 25;
+  if (temperature > 75) health -= 35;
+  health = Math.max(health, 0);
+
+  // LOAD
+  let load = (current / 2) * 100;
+
+  document.getElementById("health").innerText = health + "%";
+  document.getElementById("load").innerText = load.toFixed(0) + "%";
+
+  // GRAPH
+  chart.data.datasets[0].data.push({ x: t, y: voltage });
+  chart.data.datasets[1].data.push({ x: t, y: current });
+  t++;
+
+  if (chart.data.datasets[0].data.length > 60) {
+    chart.data.datasets[0].data.shift();
+    chart.data.datasets[1].data.shift();
+  }
+
+  chart.update('none');
+}
+
+setInterval(updateDashboard, 1000);
+</script>
+
+</body>
+</html>
